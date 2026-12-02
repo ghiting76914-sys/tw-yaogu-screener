@@ -61,6 +61,7 @@ def run_screen(date_str, min_volume, small_cap, live=True):
         # 明日候選、起漲前夕的股票不一定在雷達名單裡（分數或成交量未達門檻），
         # 另外算出完整明細（分數、漲幅、週轉率等），讓右側明細不缺欄位
         rev = _revenue_summary(history)
+        _top3_market(rev, res["market"])
         overnight = strategy.overnight_picks(history, res["ref"])
         intraday = bool(res["live"] and not res["live"]["final"])
         overnight_live = overnight
@@ -197,6 +198,25 @@ def _previous(history, res, small_cap):
     except Exception as e:
         print(f"前一交易日對照失敗：{e}")
         return None
+
+
+def _top3_market(rev, market):
+    """精選 3 檔大盤濾網：加權指數 20 日均線比 5 個交易日前高（月線上揚）才進場，否則名單只供觀察。
+    research/regime_filter.py（2015/04～2026/11，收盤買、停損 -10%）：訓練期 +3.17% → +3.55%、驗證期 +3.61% → +4.15%。"""
+    T = (rev or {}).get("top3")
+    if not T:
+        return
+    now, before = (market[-1] if market else None), (market[-6] if len(market) >= 6 else None)
+    if not now or not before:
+        T["market"] = None
+        return
+    up = now["ma20"] > before["ma20"]
+    T["market"] = {"close": now["close"], "ma20": now["ma20"], "ma20_prev": before["ma20"], "up": up,
+                   "live": bool(now.get("live"))}
+    T["paused"] = not up
+    if not up:
+        for p in T["picks"]:
+            p["暫停"] = True
 
 
 def _revenue_summary(history):

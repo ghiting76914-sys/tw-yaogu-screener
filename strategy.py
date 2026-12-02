@@ -976,6 +976,8 @@ def daytrade_previous(history, ref=None):
 DIP_BUY = {"breadth": 0.20, "dd": 0.30, "min_lots": 1000, "min_price": 10, "hold": 20, "stop": 10}
 DIP_BUY_RESEARCH = {
     "period": "2015/01～2026/10", "events": 33, "lost": 7,
+    # research/regime_filter.py（2026-12）：廣度 < 20% 的日子 11 年共 204 天、35 波，恐慌期常連續好幾週每天都有訊號
+    "days": 204, "waves": 35,
     "train": {"avg": 7.86, "win": 61.3}, "test": {"avg": 10.70, "win": 73.9},
     "deep40": {"train": 11.14, "test": 13.80}, "base": 1.4,
     "mid": {"train": 0.59, "test": -1.16},   # 廣度 20～30%：沒有優勢

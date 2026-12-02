@@ -252,6 +252,10 @@ TOP3_RESEARCH = {  # research/top3.py、research/top3_stop.py 的結果（2015/0
     "no_stop": {"train": 3.45, "test": 4.20, "worst": -62.7, "years": "12/12"},
     # 選股當天收盤價買（盤後定價交易 14:00～14:30），停損 -10%：比隔天開盤買每筆多約 1%
     "close_buy": {"train": {"avg": 3.24, "win": 41.7}, "test": {"avg": 3.71, "win": 41.4}},
+    # 大盤濾網（research/regime_filter.py，2015/04～2026/11，收盤買、停損 -10%；2026-12-01 起採用）
+    "market_filter": {"rule": "加權指數 20 日均線比 5 個交易日前高（月線上揚）才買",
+                      "train": {"avg": 3.55, "win": 42.0}, "test": {"avg": 4.15, "win": 41.4},
+                      "none": {"train": 3.17, "test": 3.61}, "skip": 30},
 }
 TOP3_MIN_LOTS = 1000
 

@@ -63,7 +63,7 @@ def save(data):
                   for s, p in zip(_slim(data.get("picks") or []), data.get("picks") or [])],
         "pre": [{**s, "突破價": p["計畫"]["levels"]["trigger"]}
                 for s, p in zip(_slim(data.get("pre") or []), data.get("pre") or [])],
-        "top3": _slim((rev.get("top3") or {}).get("picks") or []),
+        "top3": _slim((rev.get("top3") or {}).get("picks") or [], extra=("暫停",)),
         "daytrade": _slim((data.get("daytrade") or {}).get("list") or []),
         "panic": _slim((data.get("panic") or {}).get("list") or []),
         "dip_buy": _slim((data.get("dip_buy") or {}).get("list") or []),

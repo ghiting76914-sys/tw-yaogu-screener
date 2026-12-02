@@ -168,6 +168,14 @@ def top3_bubble(data):
     how_note = (f"14:00～14:30 下「盤後定價」買單，以今天收盤價成交；回測比隔天開盤買每筆多約 1%"
                 f"（{cb.get('train', {}).get('avg', 0):+.2f}%～{cb.get('test', {}).get('avg', 0):+.2f}%）。來不及就明天開盤買。"
                 if today_buy else "今天的盤後定價（14:00～14:30）已結束，明天開盤買進。")
+    if T.get("paused"):  # 大盤月線下彎：暫停買進（server._top3_market）
+        M, MF = T.get("market") or {}, R.get("market_filter") or {}
+        how = "⏸ 大盤月線下彎，今天不買"
+        how_note = (f"加權 20 日均線 {M.get('ma20', 0):,.0f}，比 5 個交易日前（{M.get('ma20_prev', 0):,.0f}）低，暫停買進，名單只供觀察；"
+                    f"已持有的照原本停損與出場日。11 年回測只在月線上揚時買：每筆 "
+                    f"{MF.get('train', {}).get('avg', 0):+.2f}%～{MF.get('test', {}).get('avg', 0):+.2f}%"
+                    f"（不加濾網 {MF.get('none', {}).get('train', 0):+.2f}%～{MF.get('none', {}).get('test', 0):+.2f}%）。")
+        today_buy = False
     return {
         "type": "bubble", "size": "mega",
         "header": {"type": "box", "layout": "vertical", "backgroundColor": UP, "paddingAll": "16px", "spacing": "xs",
@@ -556,8 +564,9 @@ def build_dipbuy_text(data):
             f"【做法】明天開盤買進：優先從跌 40% 以上的股票中平均分散挑 10 檔以上（不要只挑跌最深的幾檔），持有 {r['hold']} 個交易日收盤賣，"
             f"跌破進場價 -{r['stop']}% 停損。只買幾檔效果明顯變差。\n"
             f"【名單】（括號為距 60 日高點跌幅）{names}{more}\n\n"
-            f"📊 11 年回測 {R['events']} 次：平均 +{R['train']['avg']:.1f}%～+{R['test']['avg']:.1f}%、勝率 {R['train']['win']:.0f}%～{R['test']['win']:.0f}%；"
-            f"其中 {R['lost']} 次虧約 -8%（恐慌還沒結束）。請只用一部分資金。\n"
+            f"📊 11 年回測 {R.get('days', R['events'])} 個訊號日（{R.get('waves', '–')} 波恐慌，常連續好幾週每天都有訊號）："
+            f"每筆平均 +{R['train']['avg']:.1f}%～+{R['test']['avg']:.1f}%、勝率 {R['train']['win']:.0f}%～{R['test']['win']:.0f}%；"
+            f"恐慌還沒結束時會連續停損（2015/7、2026/11）。請只用一部分資金，不要每天加碼。\n"
             f"完整名單：{SITE_URL}")
 
 

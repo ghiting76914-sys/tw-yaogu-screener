@@ -24,6 +24,8 @@ from yaogu import CACHE_DIR  # noqa: E402
 
 HOLD = 20
 COST = strategy.ROUND_TRIP_COST
+_ind = os.path.join(CACHE_DIR, "industry.json")
+INDUSTRY = json.load(open(_ind)) if os.path.exists(_ind) else {}   # 用目前的產業別（歷史上改過類別的少數股票會有誤差）
 
 
 def trading_days():
@@ -99,9 +101,19 @@ def run(variants):
             groups = defaultdict(list)
             for x in cands:
                 groups[x["code"]].append("對照組")
-            for name, cond, trend, top in variants:
+            for name, cond, trend, top, *rest in variants:
                 sel = [x for x in cands if cond(x["f"]) and (not trend or x["above60"])]
                 sel.sort(key=lambda x: -x["liq"])
+                cap = rest[0] if rest else None   # 同產業最多幾檔（產業別：證交所／櫃買）
+                if cap:
+                    cnt, kept = defaultdict(int), []
+                    for x in sel:
+                        ind = INDUSTRY.get(x["code"], "")
+                        if ind and cnt[ind] >= cap:
+                            continue
+                        cnt[ind] += 1
+                        kept.append(x)
+                    sel = kept
                 for x in (sel[:top] if top else sel):
                     groups[x["code"]].append(name)
             for code, gs in groups.items():
@@ -117,6 +129,10 @@ def main():
         ("成交值前20", cond, False, 20),
         ("成交值前10", cond, False, 10),
         ("前20+站上季線", cond, True, 20),
+    ] if not os.environ.get("CAP") else [
+        ("前20+季線", cond, True, 20),
+        ("同產業≤5", cond, True, 20, 5),
+        ("同產業≤3", cond, True, 20, 3),
     ]
     days, res = run(variants)
     months = sorted({m for m, _ in res})

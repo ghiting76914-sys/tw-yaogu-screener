@@ -68,7 +68,10 @@ def close_msg(data):
     lines = []
     if T.get("picks"):
         today_buy = N.after_hours_open() and T.get("date") == data["trade_date"]
+        M = T.get("market") or {}
         lines += [f"🎯 <b>明日精選 3 檔</b>｜{T['date'][5:].replace('-', '/')}",
+                  f"⏸ <b>大盤月線下彎（20 日均線 {M.get('ma20', 0):,.0f}，5 天前 {M.get('ma20_prev', 0):,.0f}），今天暫停買進，名單只供觀察。</b>"
+                  if T.get("paused") else
                   "<b>今天 14:00～14:30 盤後定價買進</b>（以收盤價成交），來不及就明天開盤買。" if today_buy
                   else "明天開盤買進。",
                   f"持有 {T.get('hold', 20)} 個交易日，跌破進場價 -{T.get('stop', 10)}% 停損。", ""]

@@ -333,7 +333,7 @@ details.more[open] > summary { margin-bottom: 8px; }
 }
 .pick:hover { border-color: var(--muted); }
 .pick.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.pick.paused { opacity: .6; }
+.pick.paused, .top3-card.paused { opacity: .6; }
 .streak { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 9px;
   background: var(--panel-2); color: var(--muted); white-space: nowrap; }
 .streak.new { background: var(--info-soft); color: var(--info); }
@@ -902,13 +902,22 @@ function render() {
   }).join("");
 }
 
+// 雷達 ⭐ 暫停（2026-12-01）：實盤從 10/16 起大幅虧損，比回測差太多；同樣看營收的「明日精選 3 檔」回測較好，資金優先放那邊
+function radarStarPause() {
+  const s = ((state.data.perf || {}).radar_star || {}).summary;
+  const live = s && s.mark_n ? `實盤（2026-10-16 起）${s.mark_n} 筆平均 <b class="down">${pct(s.mark_avg)}%</b>、勝率 ${Math.round(s.mark_win)}%，` : "";
+  return `<p class="filter-note bad">${live}遠低於回測（每筆約 +1.6%～+2.5%）。回測優勢本來就小、勝率只有約 34%，
+    <b>暫停買進，只供觀察</b>；實際績效會繼續追蹤，等表現回到回測水準再考慮恢復。資金優先放「明日精選 3 檔」。</p>`;
+}
+
 // 妖股雷達 ⭐ 的說明（research/star_study.py）
 function renderRadarStar() {
   const S = state.data && state.data.radar_star;
   if (!S) { $("radarStar").innerHTML = ""; return; }
   $("radarStar").innerHTML = `<div class="banner" style="margin:0 0 12px">
-    <div class="banner-head"><h3>⭐ 可以買的：營收創 12 個月新高、年增 &gt; 20%</h3>
+    <div class="banner-head"><h3>⭐ 營收創 12 個月新高、年增 &gt; 20%（⏸ 暫停買進，只供觀察）</h3>
       <span class="sub">雷達上的其他股票 11 年回測都沒有優勢，只看 ⭐（處置股不給 ⭐）</span></div>
+    ${radarStarPause()}
     <div class="howto">
       <span><b class="n">1</b>隔天開盤買進</span>
       <span><b class="n">2</b>跌破買進價 -${S.stop}% 停損</span>
@@ -1765,15 +1774,14 @@ function renderDay() {
     const q = today ? dayQuote(p["代號"]) : null;
     const ev = q && q.open ? dayEval(p, q, D) : null;
     const gap = q && q.open ? (q.open / p["收盤"] - 1) * 100 : null;
-    const plan = `開盤 ≥ <b class="num">${fmt(p["做空觸發"])}</b> → 先賣（放空）｜開盤 ≤ <b class="num">${fmt(p["做多觸發"])}</b> → 買進｜中間 → 不做`;
+    const plan = `開盤 ≥ <b class="num">${fmt(p["做空觸發"])}</b> → 先賣（放空）｜其他 → 不做 <span class="muted">（開盤 ≤ ${fmt(p["做多觸發"])} 的做多只觀察）</span>`;
     const st = gap == null ? (!today ? `<span class="muted">明天 9:00 看開盤：</span>${plan}`
         : !inMarketHours() ? `<span class="muted">9:00 看開盤：</span>${plan}`
         : "讀取開盤價中…")
       : q.open >= p["明日漲停"] ? `開盤 ${fmt(q.open)} 就漲停 → <b>不要賣</b>（鎖住的話可能整天買不回來）`
       : gap >= g ? dayLiveAction("做空", q, Math.min(tickCeil(q.open * (1 + sl / 100)), p["明日漲停"]))
         || `<b class="down">放空</b>：開盤 ${fmt(q.open)} 先賣 → 馬上設「漲到 <b class="num">${fmt(tickCeil(q.open * (1 + sl / 100)))}</b> 就買回」→ 13:25 前買回`
-      : gap <= -g ? dayLiveAction("做多", q, tickFloor(q.open * (1 - sl / 100)))
-        || `<b class="up">做多</b>：開盤 ${fmt(q.open)} 買進 → 馬上設「跌到 <b class="num">${fmt(tickFloor(q.open * (1 - sl / 100)))}</b> 就賣出」→ 13:25 前賣出`
+      : gap <= -g ? `開盤 ${fmt(q.open)}（${pct(gap)}%）開低 → <b>做多只觀察、不建議</b>（實盤 10/16 起做多大多虧損）`
       : `開盤 ${fmt(q.open)}，沒有開高或開低超過 ${g}% → <b>今天不做</b>`;
     const bv = today && ev ? dayBigVerdict(p["代號"], ev.side) : { cls: "", html: "" };
     return `<tr data-code="${p["代號"]}" class="${p["代號"] === state.selected ? "sel" : ""}"${bv.cls === "bad" ? ' style="opacity:.55"' : ""}>
@@ -1788,14 +1796,15 @@ function renderDay() {
       <div class="banner-head"><h3>當沖觀察</h3><span class="sub">前一天收盤鎖漲停的股票，看今天開盤高低決定做不做、怎麼做</span></div>
       <div class="howto">
         <span><b class="n">1</b>9:00 看開盤價（開 🔔 盤中提醒會自動通知）</span>
-        <span><b class="n">2</b>開很高（≥ 放空價）→ 先賣；開很低（≤ 買進價）→ 買進；中間 → 不做</span>
+        <span><b class="n">2</b>開很高（≥ 放空價）→ 先賣；其他 → 不做（開低做多只觀察）</span>
         <span><b class="n">3</b>下單後馬上設 ${sl}% 停損單</span>
-        <span><b class="n">4</b>13:25 前一定平倉（放空的買回、做多的賣出）</span>
+        <span><b class="n">4</b>13:25 前一定買回；大單「方向相反 → 建議跳過」的不要做</span>
       </div>
       <details class="more"><summary>白話說明：為什麼這樣做？要注意什麼？</summary>
         <div style="font-size:13.5px;line-height:1.7">
           <p style="margin:0 0 6px"><b>開很高 → 先賣</b>：前一天鎖漲停的股票，隔天開很高時，前一天買進的人（隔日沖大戶）常趁機賣出，股價容易往下走。所以開盤先賣，收盤前用比較低的價格買回，賺中間的價差。</p>
-          <p style="margin:0 0 6px"><b>開很低 → 買進</b>：被賣過頭時容易反彈，開盤買、收盤前賣（最近 6 個月這個方向轉弱，僅供參考）。</p>
+          <p style="margin:0 0 6px"><b>開很低 → 買進（已停用，只觀察）</b>：原本的想法是被賣過頭容易反彈，但最近 6 個月回測轉弱，實盤 10/16～11/30 做多 248 筆平均 -3.3%、勝率 14%，所以不再建議。</p>
+          <p style="margin:0 0 6px"><b>大單篩選</b>：放空時如果 ≥ 20 張大單的買賣比 ≥ 2（大戶在買），實盤 10/16 起每半個月都是虧的（平均約 -1.6%～-1.8%、勝率 16～20%），一定要跳過。</p>
           <p style="margin:0 0 6px"><b>舉例</b>：10/13 匯鑽科前一天收 65.5（鎖漲停），放空價 67.5；隔天開盤 68.0 ≥ 67.5 → 開盤先賣 68.0，設「漲到 71.4 就買回」；收盤前 65.5 買回，扣成本約 +3.4%。</p>
           <p style="margin:0"><b>要注意</b>：①「先賣後買」要先跟券商開通現股當沖；② 當天一定要平倉；③ 開盤就漲停的不要賣（鎖住會買不回來）；④ 約一半會停損或小賠，靠賺的時候多賺來累積，部位要小。</p>
         </div>
@@ -2126,8 +2135,8 @@ function alertTargets() {
   if (dayListIsToday()) {
     const D = d.daytrade, g = D.rules.gap, sl = D.rules.stop;
     D.list.forEach((p) => out.push({ key: `day-${p["代號"]}`, code: p["代號"], name: p["名稱"], kind: "當沖",
-      desc: `開盤 ≥ ${fmt(p["做空觸發"])} 放空／≤ ${fmt(p["做多觸發"])} 做多`,
-      hit: (q) => q.open != null && Math.abs((q.open / p["收盤"] - 1) * 100) >= g - 1e-9 && q.open < p["明日漲停"],
+      desc: `開盤 ≥ ${fmt(p["做空觸發"])} 放空（做多只觀察，不通知）`,
+      hit: (q) => q.open != null && (q.open / p["收盤"] - 1) * 100 >= g - 1e-9 && q.open < p["明日漲停"],
       msg: (q) => {
         const gap = (q.open / p["收盤"] - 1) * 100, short = gap > 0;
         return `當沖${short ? "做空" : "做多"}候選：開盤 ${fmt(q.open)}（${pct(gap)}%），${short ? "開盤價放空" : "開盤價買進"}，`
@@ -2500,6 +2509,8 @@ function renderPerf() {
       <td class="l">${t["狀態"]}${t["狀態"] === "持有中" ? `（第 ${t["天數"]} 天）` : ""}${t["不停損%"] != null
         ? `<br><span class="muted" style="font-size:12px">若不停損：<b class="${t["不停損%"] > 0 ? "up" : t["不停損%"] < 0 ? "down" : ""}">${pct(t["不停損%"])}%</b>（${t["不停損狀態"] === "已滿 20 天" ? "抱滿 20 天" : `第 ${t["不停損天數"]} 天，追蹤中`}）</span>` : ""}${t["大單"] ? `<span class="muted">（大單買賣比 ${t["大單"]}）</span>` : ""}</td></tr>`).join("");
     // 當沖：依大單買賣比分組（大單篩選的效果，2026-10-16 起記錄）
+    const F = d.follow, followLine = F && F.mark_n ? `<div style="font-size:12.5px;margin-top:4px"><b>照建議操作</b>（只做空、跳過大單方向相反的）：${F.mark_n} 筆，平均 <b class="${F.mark_avg > 0 ? "up" : "down"}">${pct(F.mark_avg)}%</b>、勝率 ${F.mark_win}%</div>` : "";
+    const SD = d.by_side, sideLine = SD ? `<div class="muted" style="font-size:12px;margin-top:4px">${["做空", "做多"].map((k) => SD[k] && SD[k].mark_n ? `${k} ${SD[k].mark_n} 筆，平均 ${pct(SD[k].mark_avg)}%、勝率 ${SD[k].mark_win}%` : `${k} 0 筆`).join("｜")}（做多 2026-12-01 起改為只觀察）</div>` : "";
     const BB = d.by_big, bigLine = BB ? `<div class="muted" style="font-size:12px;margin-top:4px">大單篩選（≥ 20 張買賣比）：${
       [["≤0.5", "大戶賣"], ["0.5~2", "中性"], ["≥2", "大戶買"]].map(([g, n]) => BB[g] ? `${n} ${BB[g].n} 筆，平均 ${pct(BB[g].avg)}%、勝率 ${BB[g].win}%` : `${n} 0 筆`).join("｜")
     }${key.startsWith("daytrade") ? "（放空時「大戶買」就是建議跳過的那組）" : ""}</div>` : "";
@@ -2514,7 +2525,7 @@ function renderPerf() {
         <div><div class="k">已出場勝率／平均（已扣成本）</div><div class="v num">${s.win == null ? "–" : s.win + "%"}<small>${val(s.avg)}</small></div></div>
         <div><div class="k">持有中平均（未扣成本）</div><div class="v num">${val(s.open_avg)}<small>${s.open} 筆</small></div></div>
       </div>
-      <div class="muted" style="font-size:12px">回測預期：${expect}</div>${bigLine}${noStopLine}
+      <div class="muted" style="font-size:12px">回測預期：${expect}</div>${followLine}${sideLine}${bigLine}${noStopLine}
       ${rows ? `<details class="perf-details"><summary>交易明細（${d.trades.length < s.total ? `最近 ${d.trades.length} 筆，` : ""}共 ${s.total} 筆）</summary>
         <div class="bt-wrap perf-scroll"><table class="bt-table num"><thead><tr><th>選出日</th><th class="l">股票</th><th>進場</th><th>出場／目前</th><th>報酬</th><th class="l">狀態</th></tr></thead><tbody>${rows}</tbody></table></div></details>`
         : `<div class="empty" style="padding:16px">還沒有紀錄。${key === "revenue" ? "下一次換股日開始記錄。" : "每天都會累積。"}</div>`}
@@ -2525,6 +2536,8 @@ function renderPerf() {
     <details class="more perf-all"><summary>各策略的每筆交易明細</summary>
     ${block("top3", "🎯 明日精選 3 檔", "選出當天以收盤價買進（盤後定價，10/12 以前選出的照當時建議為隔天開盤買），持有 20 個交易日後收盤賣出；盤中跌破進場價 -10% 就停損。",
       `每筆平均 ${pct(T3.train ? T3.train.avg : null)}%～${pct(T3.test ? T3.test.avg : null)}%，勝率約 ${T3.test ? T3.test.win : "–"}～${T3.train ? T3.train.win : "–"}%（11 年、停損 -10%）`)}
+    ${P.top3_paused && P.top3_paused.summary.total ? block("top3_paused", "⏸ 精選 3 檔：大盤月線下彎時（暫停，不計入）", "2026-12-01 起，加權 20 日均線比 5 個交易日前低的日子暫停買進；這裡追蹤「如果照買」的結果，用來檢查濾網有沒有用。",
+      "11 年回測：月線下彎時買的平均明顯較差（全部 +3.2%～+3.6%，只在上揚時買 +3.6%～+4.2%）") : ""}
     ${block("overnight", "⚡ 隔日沖", "12:30 名單當時的價格買進，隔天開盤賣出（已漲停排隊中的實際上可能買不到）。",
       `每筆平均 ${pct(O.train ? O.train.avg : null)}%～${pct(O.test ? O.test.avg : null)}%，勝率約 ${O.train ? O.train.win : "–"}～${O.test ? O.test.win : "–"}%（11 年）`)}
     ${P.overnight_rec ? block("overnight_rec", "⭐ 隔日沖（只買推薦）", "同一份 12:30 名單中標 ⭐ 推薦的股票（2026-10-14 起記錄），推播價格買進、隔天開盤賣出。",
@@ -2532,7 +2545,7 @@ function renderPerf() {
     ${block("overnight_limit", "⚡ 隔日沖（掛 +2% 限價賣）", "同一份名單，隔天掛買進價 +2% 的限價單，盤中碰到就賣、沒碰到收盤賣。",
       `每筆平均 ${pct(O.exit_limit ? O.exit_limit.train.avg : null)}%～${pct(O.exit_limit ? O.exit_limit.test.avg : null)}%，勝率約 ${O.exit_limit ? O.exit_limit.train.win : "–"}～${O.exit_limit ? O.exit_limit.test.win : "–"}%（11 年）`)}
     ${P.dip_buy && P.dip_buy.trades.length ? block("dip_buy", "🎣 抄底名單", "市場廣度 < 20% 時，距 60 日高點跌 ≥ 30% 的股票：隔天開盤買、持有 20 個交易日，停損 -10%。",
-      "11 年 33 次，平均 +7.9%～+10.7%、勝率 61%～74%") : ""}
+      "11 年 204 個訊號日（35 波恐慌，常連續好幾週每天都有訊號），每筆平均 +7.9%～+10.7%、勝率 61%～74%。持有期還沒結束時，已出場的幾乎都是停損的，要連持有中一起看") : ""}
     ${P.panic && P.panic.trades.length ? block("panic", "🚨 股災反彈", "訊號隔天開盤買、持有 5 個交易日收盤賣（同一天 ≥ 10 檔大跌後漲停時才觸發）。",
       "11 年 8 個事件日，平均 +10.5%～+11.2%、勝率約 93%～94%") : ""}
     ${P.daytrade ? block("daytrade", "⚡ 當沖觀察", "前一天鎖漲停的股票：開高 ≥3% 開盤放空（開盤漲停不空）、開低 ≤-3% 開盤做多，停損 5%，收盤出場；跳空不到 3% 不交易。已扣當沖成本 0.435%。",
@@ -2555,31 +2568,33 @@ function perfScorecard(P, T3, O) {
     ["overnight_limit", "⚡ 隔日沖（+2% 限價賣）", "短線・1 天", O.exit_limit && rng(O.exit_limit.train.avg, O.exit_limit.test.avg), "目前建議的賣法"],
     ["overnight", "⚡ 隔日沖（開盤賣）", "短線・1 天", O.exit_open && rng(O.exit_open.train.avg, O.exit_open.test.avg), "備案賣法"],
     ["overnight_rec", "⭐ 隔日沖只買推薦", "短線・1 天", O.rec_heat && rng(O.rec_heat.train.avg, O.rec_heat.test.avg), ""],
-    ["daytrade_gap", "⚡ 當沖：開盤跳空 ≥5% 放空", "當沖", G && rng(G.research.train.avg, G.research.test.avg), ""],
-    ["daytrade", "⚡ 當沖：昨天鎖漲停", "當沖", [0.56, 0.58], ""],
+    ["daytrade_gap", "⚡ 當沖：開盤跳空 ≥5% 放空", "當沖", G && rng(G.research.train.avg, G.research.test.avg), "照建議：跳過大單方向相反的"],
+    ["daytrade", "⚡ 當沖：昨天鎖漲停", "當沖", [0.56, 0.58], "照建議：只做空、跳過大單方向相反的"],
     ["top3", "🎯 明日精選 3 檔", "波段・20 天", T3.train && T3.test && rng(T3.train.avg, T3.test.avg), ""],
     ["radar_star", "⭐ 妖股雷達", "波段・20 天", S && rng(S.train.avg, S.test.avg), ""],
     ["revenue", "📊 營收動能", "波段・20 天", null, "回測是跟大盤比（每月平均多 2%）"],
-    ["dip_buy", "🎣 抄底名單", "事件・20 天", [7.86, 10.7], ""],
+    ["dip_buy", "🎣 抄底名單", "事件・20 天", [7.86, 10.7], "每個訊號日等權（一天常有上百檔）"],
     ["panic", "🚨 股災反彈", "事件・5 天", [10.5, 11.2], ""],
   ];
   const rows = [];
   for (const [key, name, kind, exp, note] of defs) {
     const d = P[key];
     if (!d) continue;
-    const xs = d.trades.filter((t) => t["報酬%"] != null && (t["狀態"] === "已出場" || t["狀態"] === "持有中"));
-    if (!xs.length && (key === "dip_buy" || key === "panic")) continue;
-    const n = xs.length, open = xs.filter((t) => t["狀態"] === "持有中").length;
-    const avg = n ? xs.reduce((a, t) => a + t["報酬%"], 0) / n : null;
-    const win = n ? xs.filter((t) => t["報酬%"] > 0).length / n * 100 : null;
-    const money = n ? xs.reduce((a, t) => a + t["報酬%"], 0) / 100 * 10 : null;  // 每筆 10 萬，單位：萬
+    // 後端用全部交易算（網頁只拿到最近 200 筆明細）；當沖用「照建議」的那組
+    const s = (key.startsWith("daytrade") && d.follow) || d.summary;
+    if (s.mark_n == null) continue;  // 舊版資料
+    if (!s.mark_n && (key === "dip_buy" || key === "panic")) continue;
+    const n = s.mark_n, open = s.open;
+    const avg = key === "dip_buy" ? s.day_avg : s.mark_avg;
+    const win = s.mark_win;
+    const money = n ? s.mark_avg * n / 100 * 10 : null;  // 每筆 10 萬，單位：萬
     let v;
     if (!n) v = ["", "⏳", "還沒有交易"];
     else if (n < 20) v = ["", "⏳", `才 ${n} 筆，還看不出來`];
     else if (exp && avg >= exp[0] - 0.05) v = ["ok", "✅", "符合或優於回測"];
     else if (avg > 0) v = ["mid", "🟡", "有賺，但低於回測"];
     else v = ["bad", "🔴", exp ? "目前虧損，低於回測" : "目前虧損"];
-    if (n && open / n > 0.5) v[2] += `（${open} 筆還在持有，結果還會變）`;
+    if (n && open / n > 0.3) v[2] += `（${open} 筆還在持有，結果還會變）`;
     rows.push({ key, name, kind, exp, note, n, open, avg, win, money, v });
   }
   const judged = rows.filter((r) => r.n >= 20);
@@ -2601,6 +2616,7 @@ function perfScorecard(P, T3, O) {
         最差：<b>${worst.name}</b>（${worst.n} 筆，平均 <b class="${cls(worst.avg)}">${pct(worst.avg)}%</b>）。</p>` : ""}
       <div class="sc-list">${tr}</div>
       <div class="muted" style="font-size:12px;margin-top:8px;line-height:1.6">怎麼看：<b>平均報酬</b>＝每筆交易的平均（已賣出的扣手續費與稅；還在持有的用今天收盤價算，等於「如果今天全部賣掉」）。
+        有停損的策略在持有期還沒結束前，已出場的幾乎都是停損的，所以一定要連持有中一起看。當沖只算照建議做的（只做空、跳過大單方向相反的）。
         <b>每筆投 10 萬累計</b>＝每次訊號都投 10 萬，到今天總共賺或賠多少。筆數不到 20 筆時運氣成分很大，先不要下結論。每筆交易的明細在下方。</div>
     </div>`;
 }
@@ -2615,7 +2631,7 @@ function allocation() {
         <tr><td>核心</td><td>0050 定期定額</td><td>大部分</td><td style="text-align:left;white-space:normal">13 年回測中最穩、長期報酬最高的做法；每月初直接買，不必等低點</td></tr>
         <tr><td>衛星</td><td>營收動能 20 檔／明日精選 3 檔</td><td>小部分<br>（例如合計不超過 2～3 成）</td><td style="text-align:left;white-space:normal">11 年都贏過大盤，但最差一個月約 -19%～-21%、單筆最差曾到 -60%；分散持有，單一股票不超過總資金 5%</td></tr>
         <tr><td>短線</td><td>隔日沖</td><td>很小<br>（例如不超過 1 成）</td><td style="text-align:left;white-space:normal">勝率約一半、每筆平均只有 +0.2～0.3%，單筆最差約 -15%；鎖漲停的常買不到，交易成本影響很大</td></tr>
-        <tr><td>不建議</td><td>妖股雷達（⭐ 以外）、明日強勢候選、起漲前夕</td><td>0</td><td style="text-align:left;white-space:normal">回測沒有明顯優勢，僅供觀察；雷達 ⭐ 平均 +1.6～2.5% 但勝率約 34%，算在衛星部位裡</td></tr>
+        <tr><td>不建議</td><td>妖股雷達（⭐ 以外）、明日強勢候選、起漲前夕</td><td>0</td><td style="text-align:left;white-space:normal">回測沒有明顯優勢，僅供觀察；雷達 ⭐ 回測 +1.6～2.5% 但勝率約 34%，實盤 10/16 起大幅虧損，2026-12-01 起暫停</td></tr>
       </tbody>
     </table></div>
   </div>`;
@@ -2630,8 +2646,12 @@ function renderTop3() {
   $("top3Panel").hidden = false;
   const R = r.top3_research, bt = r.top3_backtest || {}, h = bt.plan, b = bt.baseline;
   const intraday = state.data.live && !state.data.live.final;
+  const M = T.market, MF = R.market_filter, paused = !!T.paused;
+  const mkt = !M ? "" : paused
+    ? `<p class="filter-note bad">⏸ <b>大盤月線下彎，今天暫停買進，名單只供觀察。</b>加權指數${M.live ? "（盤中）" : ""} ${fmt(M.close)}，20 日均線 ${fmt(M.ma20)}，比 5 個交易日前（${fmt(M.ma20_prev)}）低。${MF ? `11 年回測只在月線上揚時買：每筆平均 ${pct(MF.none.train)}%／${pct(MF.none.test)}% → <b>${pct(MF.train.avg)}%／${pct(MF.test.avg)}%</b>（訓練／驗證），交易少約 ${MF.skip}%。` : ""}已持有的照原本的停損與出場日。</p>`
+    : `<p class="filter-note ok">大盤月線上揚（20 日均線 ${fmt(M.ma20)}，5 個交易日前 ${fmt(M.ma20_prev)}）：可以照計畫買進。</p>`;
   const cards = T.picks.map((p) => `
-    <div class="top3-card" data-code="${p["代號"]}">
+    <div class="top3-card${paused ? " paused" : ""}" data-code="${p["代號"]}">
       <div><span class="rank num" style="color:var(--up)">#${p["排名"]}</span>
         <span class="name" style="font-size:16px">${esc(p["名稱"])}</span><span class="code num">${p["代號"]}</span><span class="mkt">${p["市場"]}</span></div>
       <div style="margin-top:4px"><span class="px num ${p["漲跌%"] > 0 ? "up" : p["漲跌%"] < 0 ? "down" : ""}">${fmt(p["收盤"])}</span>
@@ -2648,15 +2668,17 @@ function renderTop3() {
     <div class="top3-head">
       <h2>🎯 明日精選 3 檔</h2>
       <span class="muted" style="font-size:12px">${T.date} ${intraday ? "盤中暫定，收盤後確認" : "收盤選出"}</span>
+      ${paused ? `<span class="paused-tag">大盤偏弱・暫停</span>` : ""}
     </div>
-    <div class="howto">
+    ${mkt}
+    <div class="howto"${paused ? ' hidden' : ""}>
       <span><b class="n">1</b>14:00～14:30 盤後定價買（來不及就隔天開盤）</span>
       <span><b class="n">2</b>跌破進場價 -${T.stop || 10}% 停損</span>
       <span><b class="n">3</b>持有 ${T.hold} 個交易日賣出</span>
     </div>
     ${T.picks.length ? `<div class="top3-grid">${cards}</div>` : `<div class="empty" style="padding:20px">今天沒有符合條件的股票，寧可空手。</div>`}
     <details class="more"><summary>選股條件、回測成績與前一交易日表現</summary>
-    <div class="top3-meta" style="margin-top:0">條件：營收創近 12 個月新高、年增 &gt; 20%、站上季線，<b>今天收盤突破 60 日新高</b>，日均量 1,000 張以上。<b>當天 14:00～14:30 用「盤後定價」買進（以收盤價成交），來不及就隔天開盤買；持有 ${T.hold} 個交易日（約一個月），盤中跌破進場價 -${T.stop || 10}% 就停損</b>。${R.close_buy ? `<span class="muted">（11 年回測：收盤價買平均 ${pct(R.close_buy.train.avg)}%／${pct(R.close_buy.test.avg)}%，隔天開盤買 ${pct(R.train.avg)}%／${pct(R.test.avg)}%）</span>` : ""}共 ${T.qualified} 檔符合，依成交值取前 3。</div>
+    <div class="top3-meta" style="margin-top:0">條件：<b>加權指數月線上揚（20 日均線比 5 個交易日前高）的日子才買</b>；營收創近 12 個月新高、年增 &gt; 20%、站上季線，<b>今天收盤突破 60 日新高</b>，日均量 1,000 張以上。<b>當天 14:00～14:30 用「盤後定價」買進（以收盤價成交），來不及就隔天開盤買；持有 ${T.hold} 個交易日（約一個月），盤中跌破進場價 -${T.stop || 10}% 就停損</b>。${R.close_buy ? `<span class="muted">（11 年回測：收盤價買平均 ${pct(R.close_buy.train.avg)}%／${pct(R.close_buy.test.avg)}%，隔天開盤買 ${pct(R.train.avg)}%／${pct(R.test.avg)}%）</span>` : ""}共 ${T.qualified} 檔符合，依成交值取前 3。</div>
     <div class="top3-meta">📊 11 年回測（${R.period}，每天 3 檔、持有 ${R.hold} 天、停損 -${R.stop}%、已扣成本）：訓練期平均 ${pct(R.train.avg)}%、驗證期 ${pct(R.test.avg)}%（站上季線的股票持有 20 天分別 ${pct(R.train.base)}%、${pct(R.test.base)}%）；個股勝率約 ${R.test.win}～${R.train.win}%，<b>超過一半會停損或小賠</b>，獲利來自賺的時候賺比較多；最差一筆 ${R.worst}%。${R.no_stop ? `不停損的話平均較高（${pct(R.no_stop.train)}%、${pct(R.no_stop.test)}%，${R.no_stop.years} 年都贏），但最差一筆曾到 ${R.no_stop.worst}%。` : ""}${h ? ` 網站 2 年回測：平均 ${pct(h.avg)}%、勝率 ${h.win}%（${h.trades} 筆；對照 ${b ? pct(b.avg) + "%" : "–"}）。` : ""}非投資建議。</div>
     ${prevLine ? `<div class="top3-meta">${prevLine}（還在持有中，未扣成本）</div>` : ""}
     </details>`;

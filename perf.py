@@ -33,14 +33,34 @@ def _snaps():
 
 
 def _summary(trades):
+    """closed／open 分開算；mark_* 為已出場＋持有中一起算（＝今天全部賣掉），
+    day_avg 為每個選出日先平均再平均（抄底這類一天幾百檔的訊號，避免單一天蓋過其他天）。
+    有停損的策略在持有期還沒結束時，已出場的幾乎都是停損的，只看已出場會嚴重低估，所以成績單用 mark_*。"""
     closed = [x["報酬%"] for x in trades if x["狀態"] == "已出場" and x["報酬%"] is not None]
     opened = [x["報酬%"] for x in trades if x["狀態"] == "持有中" and x["報酬%"] is not None]
+    marked = closed + opened
+    days = {}
+    for x in trades:
+        if x["狀態"] in ("已出場", "持有中") and x["報酬%"] is not None:
+            days.setdefault(x["日期"], []).append(x["報酬%"])
+    day_avgs = [sum(v) / len(v) for v in days.values()]
     return {
         "total": len(trades), "closed": len(closed), "open": len(opened),
         "win": round(sum(r > 0 for r in closed) / len(closed) * 100, 1) if closed else None,
         "avg": round(sum(closed) / len(closed), 2) if closed else None,
         "open_avg": round(sum(opened) / len(opened), 2) if opened else None,
+        "mark_n": len(marked),
+        "mark_avg": round(sum(marked) / len(marked), 2) if marked else None,
+        "mark_win": round(sum(r > 0 for r in marked) / len(marked) * 100, 1) if marked else None,
+        "days": len(day_avgs),
+        "day_avg": round(sum(day_avgs) / len(day_avgs), 2) if day_avgs else None,
     }
+
+
+def _opposed(x):
+    """當沖：大單方向和交易方向相反（網站建議跳過）。放空遇到大戶買（≥2）、做多遇到大戶賣（≤0.5）。"""
+    g = x.get("大單")
+    return (g == "≥2" and "做多" not in x["名稱"]) or (g == "≤0.5" and "做多" in x["名稱"])
 
 
 def _by_big(trades):
@@ -114,7 +134,7 @@ def compute(history, today_final=True, big=True):
                 "報酬%": round(ret, 2), "狀態": "已出場" if closed else "持有中", "天數": len(bars)}
 
     top3, overnight, overnight_limit, rev, daytrade, overnight_rec, panic = [], [], [], [], [], [], []
-    radar_star, day_gap, dip_buy = [], [], []
+    radar_star, day_gap, dip_buy, top3_paused = [], [], [], []
     # 精選 3 檔：同一檔還在持有中又再次入選時不重複買（2026-10-21 起的規則，套用到全部紀錄）
     top3_hold, top3_dup = {}, set()   # 代號 → (出場日索引或 None＝持有中, 第一次選出日)
     # 當沖：開盤跳空 ≥ 5% 放空（strategy.DAYTRADE_GAP）。名單完全由行情決定（前一天均量 ≥ 1000 張、股價 ≥ 10），直接用行情計算
@@ -147,6 +167,9 @@ def compute(history, today_final=True, big=True):
             for p in s.get("top3") or []:
                 t = hold_trade(d, p["代號"], p["名稱"], 20, stop=0.10, at_close=d >= TOP3_CLOSE_FROM)
                 if not t:
+                    continue
+                if p.get("暫停"):  # 大盤月線下彎、建議暫停的日子：另外記錄「如果照買」的結果，不計入精選 3 檔
+                    top3_paused.append(t)
                     continue
                 i = idx.get(d)
                 held = top3_hold.get(p["代號"])
@@ -235,7 +258,8 @@ def compute(history, today_final=True, big=True):
     out = {}
     for key, trades in (("top3", top3), ("overnight", overnight), ("overnight_limit", overnight_limit), ("overnight_rec", overnight_rec),
                         ("revenue", rev), ("daytrade", daytrade), ("panic", panic),
-                        ("radar_star", radar_star), ("daytrade_gap", day_gap), ("dip_buy", dip_buy)):
+                        ("radar_star", radar_star), ("daytrade_gap", day_gap), ("dip_buy", dip_buy),
+                        ("top3_paused", top3_paused)):
         book = ledger.setdefault(key, {})
         if key == "top3":
             for k in top3_dup:
@@ -257,6 +281,11 @@ def compute(history, today_final=True, big=True):
                                        "better": sum(x["不停損%"] > x["報酬%"] for x in alt)}
         if key in ("daytrade", "daytrade_gap"):
             out[key]["by_big"] = _by_big(trades)
+            # 照建議操作：做空、跳過大單方向相反的（大單紀錄 2026-10-16 起；沒有大單資料的照做）
+            follow = [x for x in trades if "做多" not in x["名稱"] and not _opposed(x)]
+            out[key]["follow"] = _summary(follow)
+            if key == "daytrade":
+                out[key]["by_side"] = {side: _summary([x for x in trades if side in x["名稱"]]) for side in ("做空", "做多")}
     try:
         with open(LEDGER, "w", encoding="utf-8") as fh:
             json.dump(ledger, fh, ensure_ascii=False)
